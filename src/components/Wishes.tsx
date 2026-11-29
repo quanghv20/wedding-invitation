@@ -56,7 +56,7 @@ export function Wishes() {
   };
 
   return (
-    <section id="wishes" className="paper-texture px-4 py-24 md:py-32">
+    <section id="wishes" className="paper-texture overflow-hidden px-4 py-24 md:py-32">
       <SectionTitle
         script="Guest book"
         title="Sổ lưu bút"
