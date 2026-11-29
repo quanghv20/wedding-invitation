@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { App, Button, Card, Col, Empty, Flex, Input, Progress, Row, Space, Spin, Statistic, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Card, Col, Empty, Flex, Input, Progress, Row, Space, Spin, Statistic, Table, Tag, Timeline, Tooltip, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DeleteOutlined, DesktopOutlined, MobileOutlined, ReloadOutlined, RobotOutlined, SearchOutlined, TabletOutlined } from "@ant-design/icons";
 import { SIDE_LABEL } from "@/config/wedding";
 import { inviteeOf, type Guest } from "@/lib/guest";
-import type { Visit, VisitStats } from "@/lib/visits";
+import type { Viewer, Visit, VisitStats } from "@/lib/visits";
 import { Section, callApi, errorText, normalize, tablePagination, useMobile, vnTime } from "./ui";
 
 const { Text } = Typography;
@@ -78,6 +78,55 @@ function Breakdown({ title, items, total }: { title: string; items: { label: str
   );
 }
 
+/** Lịch sử từng lần mở thiệp của một người xem (tải khi mở dòng) */
+function ViewerHistory({ visitorId, guestName, onUnauthorized }: { visitorId: string; guestName: (id: string) => string; onUnauthorized: () => void }) {
+  const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/admin/visits?visitor=${encodeURIComponent(visitorId)}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (res.status === 401) return onUnauthorized();
+        const body = await res.json().catch(() => null);
+        if (!alive) return;
+        if (res.ok) setVisits(body.visits);
+        else setError(body?.error ?? "Không tải được lịch sử");
+      })
+      .catch(() => alive && setError("Không kết nối được tới server"));
+    return () => {
+      alive = false;
+    };
+  }, [visitorId, onUnauthorized]);
+
+  if (error) return <Text type="danger">{error}</Text>;
+  if (!visits) return <Spin size="small" />;
+  return (
+    <div style={{ paddingTop: 8 }}>
+      <Text type="secondary" style={{ display: "block", marginBottom: 12 }}>
+        Lịch sử {visits.length} lần mở thiệp
+      </Text>
+      <Timeline
+        items={visits.map((v) => ({
+          key: v.id,
+          content: (
+            <Space orientation="vertical" size={0}>
+              <Space wrap size={8}>
+                <Text strong>{vnTime(v.at)}</Text>
+                {v.guestId ? <Tag color="gold">{guestName(v.guestId)}</Tag> : <Tag>Link chung</Tag>}
+                {v.side && <Tag>{SIDE_LABEL[v.side as keyof typeof SIDE_LABEL] ?? v.side}</Tag>}
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12, wordBreak: "break-all" }}>
+                {[v.ip, referrerHost(v.referrer) || "Trực tiếp", `${v.os} · ${v.browser}`, v.screen].filter(Boolean).join(" · ")}
+              </Text>
+            </Space>
+          ),
+        }))}
+      />
+    </div>
+  );
+}
+
 export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUnauthorized: () => void }) {
   const { message, modal } = App.useApp();
   const [stats, setStats] = useState<VisitStats | null>(null);
@@ -124,25 +173,65 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
       },
     });
 
-  const guestLabel = (v: Visit) => (v.guestId ? (guestById.has(v.guestId) ? inviteeOf(guestById.get(v.guestId)) : `Link ${v.guestId} (đã xóa)`) : "");
+  const guestName = useCallback(
+    (id: string) => (guestById.has(id) ? inviteeOf(guestById.get(id)) : `Link ${id} (đã xóa)`),
+    [guestById],
+  );
+  const sideText = (side: string) => SIDE_LABEL[side as keyof typeof SIDE_LABEL] ?? side;
 
+  const viewers = stats?.viewers ?? [];
   const q = normalize(query.trim());
-  const visible = !stats
-    ? []
-    : q
-      ? stats.recent.filter((v) => normalize(`${guestLabel(v)} ${v.device} ${v.os} ${v.browser} ${v.ip} ${v.referrer ?? ""} ${v.userAgent}`).includes(q))
-      : stats.recent;
+  const visible = q
+    ? viewers.filter((v) =>
+        normalize(`${v.guestIds.map(guestName).join(" ")} ${v.device} ${v.os} ${v.browser} ${v.ips.join(" ")} ${v.referrer ?? ""} ${v.visitorId}`).includes(q),
+      )
+    : viewers;
 
-  const filtersOf = (key: "browser" | "os") =>
-    [...new Set(stats?.recent.map((v) => v[key]) ?? [])].sort().map((value) => ({ text: value, value }));
+  const filtersOf = (key: "browser" | "os") => [...new Set(viewers.map((v) => v[key]))].sort().map((value) => ({ text: value, value }));
 
-  const columns: TableColumnsType<Visit> = [
+  const guestCell = (v: Viewer) => (
+    <>
+      {v.guestIds.length ? (
+        v.guestIds.map((id) => (
+          <Text strong key={id} style={{ display: "block" }}>
+            {guestName(id)}
+          </Text>
+        ))
+      ) : (
+        <Text type="secondary">Link chung</Text>
+      )}
+      {!!v.sides.length && (
+        <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+          {v.sides.map(sideText).join(", ")}
+        </Text>
+      )}
+    </>
+  );
+
+  const columns: TableColumnsType<Viewer> = [
     {
-      title: "Thời gian",
-      key: "at",
-      width: 170,
-      sorter: (a, b) => a.at.localeCompare(b.at),
-      render: (_, v) => <Text type="secondary">{vnTime(v.at)}</Text>,
+      title: "Lần mở gần nhất",
+      key: "lastAt",
+      width: 180,
+      sorter: (a, b) => a.lastAt.localeCompare(b.lastAt),
+      render: (_, v) => (
+        <>
+          <Text>{vnTime(v.lastAt)}</Text>
+          {v.visits > 1 && (
+            <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+              Lần đầu: {vnTime(v.firstAt)}
+            </Text>
+          )}
+        </>
+      ),
+    },
+    {
+      title: "Số lần mở",
+      dataIndex: "visits",
+      width: 100,
+      align: "center",
+      sorter: (a, b) => a.visits - b.visits,
+      render: (n: number) => <Tag color={n > 1 ? "geekblue" : undefined}>{n}</Tag>,
     },
     {
       title: "Khách",
@@ -152,22 +241,13 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
         { text: "Link mời riêng", value: "guest" },
         { text: "Link chung", value: "public" },
       ],
-      onFilter: (value, v) => (value === "guest" ? !!v.guestId : !v.guestId),
-      render: (_, v) => (
-        <>
-          {v.guestId ? <Text strong>{guestLabel(v)}</Text> : <Text type="secondary">Link chung</Text>}
-          {v.side && (
-            <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-              {SIDE_LABEL[v.side as keyof typeof SIDE_LABEL] ?? v.side}
-            </Text>
-          )}
-        </>
-      ),
+      onFilter: (value, v) => (value === "guest" ? !!v.guestIds.length : !v.guestIds.length),
+      render: (_, v) => guestCell(v),
     },
     {
       title: "Thiết bị",
       key: "device",
-      width: 220,
+      width: 200,
       filters: ["Điện thoại", "Máy tính bảng", "Máy tính", "Bot"].map((value) => ({ text: value, value })),
       onFilter: (value, v) => v.device.startsWith(String(value)),
       render: (_, v) => (
@@ -186,8 +266,18 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
     },
     { title: "Hệ điều hành", dataIndex: "os", width: 130, filters: filtersOf("os"), onFilter: (value, v) => v.os === value },
     { title: "Trình duyệt / App", dataIndex: "browser", width: 140, filters: filtersOf("browser"), onFilter: (value, v) => v.browser === value },
-    { title: "IP", dataIndex: "ip", width: 140, render: (ip: string) => <Text copyable={!!ip}>{ip}</Text> },
-    { title: "Nguồn", key: "referrer", width: 160, render: (_, v) => <Text type="secondary">{referrerHost(v.referrer) || "Trực tiếp"}</Text> },
+    {
+      title: "IP",
+      key: "ips",
+      width: 150,
+      render: (_, v) =>
+        v.ips.map((ip) => (
+          <Text key={ip} copyable style={{ display: "block" }}>
+            {ip}
+          </Text>
+        )),
+    },
+    { title: "Nguồn", key: "referrer", width: 150, render: (_, v) => <Text type="secondary">{referrerHost(v.referrer) || "Trực tiếp"}</Text> },
     {
       title: "Ngôn ngữ / Múi giờ",
       key: "locale",
@@ -199,30 +289,20 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
         </Text>
       ),
     },
-    {
-      title: "Người xem",
-      key: "visitor",
-      width: 110,
-      render: (_, v) => (
-        <Tooltip title="Mã ngẫu nhiên của trình duyệt, cùng mã là cùng một người">
-          <Tag style={{ fontFamily: "monospace" }}>{v.visitorId.slice(0, 8)}</Tag>
-        </Tooltip>
-      ),
-    },
   ];
 
   /** Điện thoại: một cột, mọi thông tin xếp chồng trong một ô */
-  const mobileColumns: TableColumnsType<Visit> = [
+  const mobileColumns: TableColumnsType<Viewer> = [
     {
-      title: "Lượt truy cập",
-      key: "visit",
+      title: "Người xem",
+      key: "viewer",
       render: (_, v) => (
         <Space orientation="vertical" size={2} style={{ width: "100%" }}>
           <Flex justify="space-between" gap={8} wrap>
-            {v.guestId ? <Text strong>{guestLabel(v)}</Text> : <Text type="secondary">Link chung</Text>}
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {vnTime(v.at)}
-            </Text>
+            <div>{guestCell(v)}</div>
+            <Tag color={v.visits > 1 ? "geekblue" : undefined} style={{ marginInlineEnd: 0 }}>
+              {v.visits} lần
+            </Tag>
           </Flex>
           <Space size={6} wrap>
             {deviceIcon(v.device)}
@@ -232,7 +312,7 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
             </Text>
           </Space>
           <Text type="secondary" style={{ fontSize: 12, wordBreak: "break-all" }}>
-            {[v.ip, referrerHost(v.referrer) || "Trực tiếp", v.screen, v.language].filter(Boolean).join(" · ")}
+            Gần nhất {vnTime(v.lastAt)} · {v.ips.join(", ")}
           </Text>
         </Space>
       ),
@@ -300,8 +380,9 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
         </Space>
       </Section>
 
-      <Section title={`Chi tiết (${stats.recent.length < stats.total ? `${stats.recent.length} gần nhất / ${stats.total}` : stats.total})`}>
+      <Section title={`Người xem (${viewers.length})`}>
         <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+          <Text type="secondary">Mỗi dòng là một người xem (một trình duyệt trên một máy). Bấm vào dòng để xem lịch sử từng lần mở thiệp.</Text>
           <Input
             allowClear
             prefix={<SearchOutlined />}
@@ -310,13 +391,18 @@ export function VisitManager({ guests, onUnauthorized }: { guests: Guest[]; onUn
             onChange={(e) => setQuery(e.target.value)}
             style={{ maxWidth: 420 }}
           />
-          <Table<Visit>
-            rowKey="id"
+          <Table<Viewer>
+            rowKey="visitorId"
             size="middle"
             columns={mobile ? mobileColumns : columns}
             dataSource={visible}
             scroll={mobile ? undefined : { x: "max-content" }}
             pagination={tablePagination}
+            expandable={{
+              expandRowByClick: true,
+              expandedRowRender: (v) => <ViewerHistory visitorId={v.visitorId} guestName={guestName} onUnauthorized={onUnauthorized} />,
+            }}
+            rowClassName={() => "cursor-pointer"}
             locale={{ emptyText: "Chưa có lượt truy cập nào." }}
           />
         </Space>

@@ -125,6 +125,25 @@ export type Visit = {
   timezone: string;
 };
 
+/** Một người xem (một trình duyệt trên một máy) gộp mọi lần mở thiệp */
+export type Viewer = {
+  visitorId: string;
+  visits: number;
+  firstAt: string;
+  lastAt: string;
+  guestIds: string[];
+  sides: string[];
+  ips: string[];
+  referrer: string | null;
+  userAgent: string;
+  device: string;
+  os: string;
+  browser: string;
+  screen: string;
+  language: string;
+  timezone: string;
+};
+
 type Count = { label: string; count: number };
 
 export type VisitStats = {
@@ -137,10 +156,16 @@ export type VisitStats = {
   devices: Count[];
   os: Count[];
   browsers: Count[];
-  recent: Visit[];
+  viewers: Viewer[];
 };
 
-const RECENT_LIMIT = 1000;
+const VIEWER_LIMIT = 2000;
+const HISTORY_LIMIT = 500;
+
+const VISIT_COLUMNS = `id::text, at, visitor_id AS "visitorId", guest_id AS "guestId", side, path, referrer, ip,
+  user_agent AS "userAgent", device, os, browser, screen, language, timezone`;
+
+const toVisit = (r: Visit) => ({ ...r, at: new Date(r.at).toISOString() });
 const VN = "Asia/Ho_Chi_Minh";
 
 export async function visitStats(): Promise<VisitStats> {
@@ -153,7 +178,7 @@ export async function visitStats(): Promise<VisitStats> {
       )
       .then(({ rows }) => rows.map((r) => ({ label: r.label, count: Number(r.count) })));
 
-  const [totals, daily, devices, os, browsers, recent] = await Promise.all([
+  const [totals, daily, devices, os, browsers, viewers] = await Promise.all([
     pool.query(
       `SELECT count(*) AS total,
               count(DISTINCT visitor_id) AS visitors,
@@ -172,10 +197,21 @@ export async function visitStats(): Promise<VisitStats> {
     group(`split_part(device, ' · ', 1)`),
     group("split_part(os, ' ', 1)"),
     group("browser"),
+    // thông tin máy lấy theo lần mở gần nhất; nguồn lấy theo lần đầu (lúc khách bấm link)
     pool.query(
-      `SELECT id::text, at, visitor_id AS "visitorId", guest_id AS "guestId", side, path, referrer, ip,
-              user_agent AS "userAgent", device, os, browser, screen, language, timezone
-       FROM visits ORDER BY at DESC LIMIT ${RECENT_LIMIT}`,
+      `SELECT visitor_id AS "visitorId", count(*)::int AS visits, min(at) AS "firstAt", max(at) AS "lastAt",
+              coalesce(array_agg(DISTINCT guest_id) FILTER (WHERE guest_id IS NOT NULL), '{}') AS "guestIds",
+              coalesce(array_agg(DISTINCT side) FILTER (WHERE side IS NOT NULL), '{}') AS sides,
+              coalesce(array_agg(DISTINCT ip) FILTER (WHERE ip <> ''), '{}') AS ips,
+              (array_agg(referrer ORDER BY at) FILTER (WHERE referrer IS NOT NULL))[1] AS referrer,
+              (array_agg(user_agent ORDER BY at DESC))[1] AS "userAgent",
+              (array_agg(device ORDER BY at DESC))[1] AS device,
+              (array_agg(os ORDER BY at DESC))[1] AS os,
+              (array_agg(browser ORDER BY at DESC))[1] AS browser,
+              (array_agg(screen ORDER BY at DESC))[1] AS screen,
+              (array_agg(language ORDER BY at DESC))[1] AS language,
+              (array_agg(timezone ORDER BY at DESC))[1] AS timezone
+       FROM visits GROUP BY visitor_id ORDER BY max(at) DESC LIMIT ${VIEWER_LIMIT}`,
     ),
   ]);
 
@@ -190,8 +226,18 @@ export async function visitStats(): Promise<VisitStats> {
     devices,
     os,
     browsers,
-    recent: recent.rows.map((r) => ({ ...r, at: new Date(r.at).toISOString() })),
+    viewers: viewers.rows.map((r) => ({ ...r, firstAt: new Date(r.firstAt).toISOString(), lastAt: new Date(r.lastAt).toISOString() })),
   };
+}
+
+/** Lịch sử các lần mở thiệp của một người xem, mới nhất trước */
+export async function visitHistory(visitorId: string): Promise<Visit[]> {
+  await ensureTable();
+  const { rows } = await db().query<Visit>(
+    `SELECT ${VISIT_COLUMNS} FROM visits WHERE visitor_id = $1 ORDER BY at DESC LIMIT ${HISTORY_LIMIT}`,
+    [visitorId],
+  );
+  return rows.map(toVisit);
 }
 
 export async function clearVisits() {
