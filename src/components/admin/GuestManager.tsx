@@ -30,7 +30,7 @@ import {
   type GuestInput,
   type GuestPreset,
 } from "@/lib/guest";
-import { Section, callApi, errorText, normalize, tablePagination, useCopy } from "./ui";
+import { Section, callApi, errorText, normalize, tablePagination, useCopy, useMobile } from "./ui";
 
 const { Text } = Typography;
 
@@ -345,6 +345,7 @@ export function GuestManager({
   const copy = useCopy();
   const [created, setCreated] = useState<Guest[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const mobile = useMobile();
   const [draft, setDraft] = useState<GuestInput>(BLANK);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
@@ -538,6 +539,41 @@ export function GuestManager({
     },
   ];
 
+  /** Điện thoại: một cột (tên, nhãn, thao tác xếp chồng); đang sửa một dòng thì hiện đủ cột để sửa */
+  const renderActions = columns.find((c) => c.key === "actions")!.render!;
+  const mobileColumns: TableColumnsType<Guest> = [
+    {
+      title: "Khách mời",
+      key: "guest",
+      filters: (Object.keys(STATUS_TAG) as Status[]).map((s) => ({ text: STATUS_TAG[s].label, value: s })),
+      onFilter: (value, g) => statusOf(g) === value,
+      render: (_, g, i) => {
+        const status = statusOf(g);
+        const r = rsvpByGuest.get(g.id);
+        return (
+          <Space orientation="vertical" size={4} style={{ width: "100%" }}>
+            <Text strong>{inviteeOf(g)}</Text>
+            <Flex wrap gap={4}>
+              {g.side && <Tag color={SIDE_TAG[g.side].color}>{SIDE_TAG[g.side].label}</Tag>}
+              {g.group && <Tag>{g.group}</Tag>}
+              <Tag color={STATUS_TAG[status].color}>
+                {STATUS_TAG[status].label}
+                {status === "coming" && r ? ` · ${r.guests} người` : ""}
+              </Tag>
+            </Flex>
+            {g.message && (
+              <Typography.Paragraph type="secondary" ellipsis={{ rows: 2, tooltip: g.message }} style={{ marginBottom: 0, fontSize: 12 }}>
+                {g.message}
+              </Typography.Paragraph>
+            )}
+            <div style={{ marginLeft: -8 }}>{renderActions(_, g, i) as React.ReactNode}</div>
+          </Space>
+        );
+      },
+    },
+  ];
+  const compact = mobile && !editingId;
+
   return (
     <Space orientation="vertical" size="large" style={{ width: "100%" }}>
       <Section title="Nhập khách mời">
@@ -618,9 +654,9 @@ export function GuestManager({
           <Table<Guest>
             rowKey="id"
             size="middle"
-            columns={columns}
+            columns={compact ? mobileColumns : columns}
             dataSource={visible}
-            scroll={{ x: "max-content" }}
+            scroll={compact ? undefined : { x: "max-content" }}
             pagination={tablePagination}
             rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true }}
             locale={{ emptyText: guests.length ? "Không có khách nào khớp" : "Chưa có lời mời nào. Nhập khách vào bảng ở trên nhé." }}

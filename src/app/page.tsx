@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Invitation } from "@/components/Invitation";
+import { VisitTracker } from "@/components/VisitTracker";
 import { WeddingProvider } from "@/components/WeddingProvider";
 import { eventPlaces, locationText, mainEventOf, type Side } from "@/config/wedding";
 import { listAlbum } from "@/lib/albums";
@@ -83,6 +84,7 @@ export default async function Home({ searchParams }: Props) {
   return (
     <WeddingProvider content={content} guest={guest} side={side} album={album}>
       <Invitation />
+      {!staticExport && <VisitTracker />}
     </WeddingProvider>
   );
 }

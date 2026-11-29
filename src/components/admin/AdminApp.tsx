@@ -24,17 +24,18 @@ import { inviteeOf, type Guest } from "@/lib/guest";
 import { AdminTheme } from "./AdminTheme";
 import { AlbumContext, GalleryEditor, ImageField } from "./AlbumPicker";
 import { BackupManager } from "./BackupManager";
+import { VisitManager } from "./VisitManager";
 import { SUGGESTED_GALLERY_SIZE, withSuggestedImages } from "./suggestImages";
 import { GuestManager } from "./GuestManager";
 import { PREVIEW_READY, PREVIEW_SECTIONS, PREVIEW_UPDATE, type PreviewMessage, type PreviewSection } from "./previewProtocol";
-import { Section, normalize, tablePagination, vnTime } from "./ui";
+import { Section, normalize, tablePagination, useMobile, vnTime } from "./ui";
 
 const { Text } = Typography;
 
 const EVENT_PLACE_OPTIONS = EVENT_PLACES.map((value) => ({ value, label: EVENT_PLACE_LABEL[value] }));
 
 type Data = { content: WeddingContent; rsvp: Rsvp[]; wishes: Wish[]; guests: Guest[]; album: string[] };
-type Tab = "content" | "guests" | "rsvp" | "wishes" | "password" | "backup";
+type Tab = "content" | "guests" | "rsvp" | "wishes" | "visits" | "password" | "backup";
 
 // ---------- Ô nhập của form nội dung (nằm trong <Row>) ----------
 
@@ -399,6 +400,7 @@ const byTime = (a: { createdAt: string }, b: { createdAt: string }) => a.created
 function RsvpList({ items, invited }: { items: Rsvp[]; invited: Guest[] }) {
   const [query, setQuery] = useState("");
   const guestById = useMemo(() => new Map(invited.map((g) => [g.id, g])), [invited]);
+  const mobile = useMobile();
   const coming = items.filter((r) => r.attending);
   const people = coming.reduce((sum, r) => sum + r.guests, 0);
   const q = normalize(query.trim());
@@ -452,6 +454,36 @@ function RsvpList({ items, invited }: { items: Rsvp[]; invited: Guest[] }) {
     },
   ];
 
+  /** Điện thoại: một cột, mọi thông tin xếp chồng trong một ô */
+  const mobileColumns: TableColumnsType<Rsvp> = [
+    {
+      title: "Phản hồi",
+      key: "rsvp",
+      filters: [
+        { text: "Sẽ đến", value: true },
+        { text: "Không đến", value: false },
+      ],
+      onFilter: (value, r) => r.attending === value,
+      render: (_, r) => (
+        <Space orientation="vertical" size={2} style={{ width: "100%" }}>
+          <Flex justify="space-between" gap={8} wrap>
+            <Text strong>{r.name}</Text>
+            {r.attending ? <Tag color="green">Đến · {r.guests} người</Tag> : <Tag color="red">Không đến</Tag>}
+          </Flex>
+          {r.guestId && guestById.has(r.guestId) && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Link mời: {inviteeOf(guestById.get(r.guestId))}
+            </Text>
+          )}
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {[r.phone, SIDE_LABEL[r.side as keyof typeof SIDE_LABEL] ?? r.side, vnTime(r.createdAt)].filter(Boolean).join(" · ")}
+          </Text>
+          {r.note && <Text style={{ whiteSpace: "pre-wrap" }}>{r.note}</Text>}
+        </Space>
+      ),
+    },
+  ];
+
   return (
     <Section title="Xác nhận tham dự">
       <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
@@ -468,13 +500,38 @@ function RsvpList({ items, invited }: { items: Rsvp[]; invited: Guest[] }) {
           onChange={(e) => setQuery(e.target.value)}
           style={{ maxWidth: 420 }}
         />
-        <Table<Rsvp> rowKey="id" size="middle" columns={columns} dataSource={visible} scroll={{ x: "max-content" }} pagination={tablePagination} />
+        <Table<Rsvp>
+          rowKey="id"
+          size="middle"
+          columns={mobile ? mobileColumns : columns}
+          dataSource={visible}
+          scroll={mobile ? undefined : { x: "max-content" }}
+          pagination={tablePagination}
+        />
       </Space>
     </Section>
   );
 }
 
 function WishList({ items }: { items: Wish[] }) {
+  const mobile = useMobile();
+  const mobileColumns: TableColumnsType<Wish> = [
+    {
+      title: "Lời chúc",
+      key: "wish",
+      render: (_, w) => (
+        <Space orientation="vertical" size={2} style={{ width: "100%" }}>
+          <Flex justify="space-between" gap={8} wrap>
+            <Text strong>{w.name}</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {vnTime(w.createdAt)}
+            </Text>
+          </Flex>
+          <Text style={{ whiteSpace: "pre-wrap" }}>{w.message}</Text>
+        </Space>
+      ),
+    },
+  ];
   const columns: TableColumnsType<Wish> = [
     { title: "Tên", key: "name", width: 200, render: (_, w) => <Text strong>{w.name}</Text> },
     { title: "Lời chúc", dataIndex: "message" },
@@ -491,9 +548,9 @@ function WishList({ items }: { items: Wish[] }) {
       <Table<Wish>
         rowKey="id"
         size="middle"
-        columns={columns}
+        columns={mobile ? mobileColumns : columns}
         dataSource={items}
-        scroll={{ x: 640 }}
+        scroll={mobile ? undefined : { x: 640 }}
         pagination={tablePagination}
         locale={{ emptyText: "Chưa có lời chúc nào." }}
       />
@@ -700,6 +757,7 @@ function AdminShell() {
     { key: "guests", label: `Khách mời (${data.guests.length})` },
     { key: "rsvp", label: `Xác nhận (${data.rsvp.length})` },
     { key: "wishes", label: `Lời chúc (${data.wishes.length})` },
+    { key: "visits", label: "Lượt truy cập" },
   ];
   const iconTab = (id: Tab, title: string, icon: React.ReactNode) => (
     <Tooltip title={title}>
@@ -764,6 +822,7 @@ function AdminShell() {
         )}
         {tab === "rsvp" && <RsvpList items={data.rsvp} invited={data.guests} />}
         {tab === "wishes" && <WishList items={data.wishes} />}
+        {tab === "visits" && <VisitManager guests={data.guests} onUnauthorized={unauthorized} />}
         {tab === "password" && <PasswordForm onUnauthorized={unauthorized} />}
         {tab === "backup" && <BackupManager onUnauthorized={unauthorized} onRestored={reload} />}
       </main>

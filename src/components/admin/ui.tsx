@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { App, Card, Input } from "antd";
+import { App, Card, Grid, Input } from "antd";
 
 /** Khung một phần trong trang admin */
 export function Section({ title, children, extra }: { title: React.ReactNode; children: React.ReactNode; extra?: React.ReactNode }) {
@@ -65,3 +65,8 @@ export async function callApi<T>(url: string, method: string, body: unknown, onU
 
 export const errorText = (error: unknown, fallback = "Có lỗi xảy ra") =>
   error instanceof Error && error.message !== "Failed to fetch" ? error.message : fallback;
+
+/** Màn hình hẹp (< 768px): bảng chuyển sang một cột, thông tin xếp chồng để không phải cuộn ngang */
+export function useMobile() {
+  return Grid.useBreakpoint().md === false;
+}
