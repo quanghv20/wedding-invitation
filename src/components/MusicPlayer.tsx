@@ -9,7 +9,7 @@ import { useWedding } from "./WeddingProvider";
 const UNLOCK_EVENTS = ["pointerdown", "pointerup", "touchstart", "touchend", "click", "keydown", "scroll", "wheel", "touchmove"];
 
 /** Bỏ đoạn dạo đầu: phát (và lặp lại) từ giây này */
-const MUSIC_START = 10;
+const MUSIC_START = 11;
 
 export function MusicPlayer() {
   const wedding = useWedding();
