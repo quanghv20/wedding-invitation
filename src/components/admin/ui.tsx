@@ -12,7 +12,7 @@ export function Section({ title, children, extra }: { title: React.ReactNode; ch
   );
 }
 
-/** Bỏ dấu để gõ "quang coi" vẫn tìm ra "Quang Cối" */
+/** Bỏ dấu để gõ "huong" vẫn tìm ra "Hương" */
 export const normalize = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d");
 

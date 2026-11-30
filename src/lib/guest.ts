@@ -6,7 +6,7 @@ export type Guest = {
   id: string;
   /** Danh xưng: Anh, Chị, Cô Chú, Gia đình, Tập thể... */
   title: string;
-  /** Tên người / nhóm được mời: Quang Cối, anh Tuấn, lớp 12A1... */
+  /** Tên người / nhóm được mời: Minh, Lan, lớp 12A1... */
   name: string;
   /** Phần kèm theo: và người thương, cùng gia đình... */
   extra: string;
@@ -25,7 +25,7 @@ export type GuestInput = Omit<Guest, "id" | "createdAt">;
 export const DEFAULT_INVITEE = "Quý khách";
 export const DEFAULT_HOSTS = "chúng tôi";
 
-/** Dòng người được mời: "Anh Quang Cối và người thương" */
+/** Dòng người được mời: "Anh Minh và người thương" */
 export const inviteeOf = (g: Pick<Guest, "title" | "name" | "extra"> | null | undefined) =>
   (g && [g.title, g.name, g.extra].map((s) => s.trim()).filter(Boolean).join(" ")) || DEFAULT_INVITEE;
 

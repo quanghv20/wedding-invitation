@@ -131,7 +131,7 @@ function GuestCell({
           value={value.name}
           maxLength={80}
           status={invalid ? "error" : undefined}
-          placeholder="Quang Cối, lớp 12A1..."
+          placeholder="Minh, Lan, lớp 12A1..."
           onChange={(e) => onPatch({ name: e.target.value })}
         />
       );
